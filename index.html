@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="ta">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="TV Remote">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>TV Remote</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<style>
+  :root {
+    --bg: #0b0b0d; --fg: #fff; --muted: #b9b9c2; --panel: #1b1b20; --line: #33333b;
+    --green: #1f9d55; --red: #c53030; --blue: #2b6cb0; --gray: #4a5568; --orange: #dd6b20; --purple: #6b46c1;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg);
+    font-family: -apple-system, "Noto Sans Tamil", system-ui, sans-serif; }
+  body { padding: max(16px, env(safe-area-inset-top)) 16px 170px; user-select: none; -webkit-user-select: none; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+  header h1 { font-size: clamp(24px, 4vw, 34px); margin: 0; flex: 1; }
+  #notPaired { color: #f6e05e; font-weight: 700; display: none; }
+  #gear { font-size: 30px; opacity: .45; padding: 8px 12px; border-radius: 12px; }
+  h2 { font-size: clamp(20px, 3vw, 24px); color: var(--muted); margin: 22px 0 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 14px; }
+  .btn { border: 0; border-radius: 22px; color: #fff; min-height: 140px; padding: 14px 10px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; cursor: pointer; }
+  .btn:active { transform: scale(.97); filter: brightness(1.15); }
+  .btn .ic { font-size: 40px; line-height: 1; }
+  .btn .ta { font-size: clamp(24px, 3.4vw, 30px); font-weight: 800; }
+  .btn .en { font-size: clamp(16px, 2.2vw, 20px); opacity: .9; }
+  #status { position: fixed; left: 0; right: 0; bottom: 0; padding: 18px 16px max(18px, env(safe-area-inset-bottom));
+    background: rgba(25,25,30,.96); border-top: 1px solid var(--line); text-align: center;
+    font-size: clamp(20px, 3vw, 26px); font-weight: 600; white-space: pre-line; }
+  #busy { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; align-items: center; justify-content: center; }
+  #busy div { width: 80px; height: 80px; border: 8px solid #fff3; border-top-color: #fff; border-radius: 50%; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #settings { position: fixed; inset: 0; background: var(--bg); overflow: auto; display: none; padding: 20px 16px 40px; user-select: text; -webkit-user-select: text; }
+  #settings h3 { margin: 22px 0 8px; }
+  #settings input { font-size: 18px; padding: 10px; width: 100%; max-width: 420px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); }
+  #settings button { font-size: 18px; padding: 12px 16px; border-radius: 10px; border: 0; background: var(--blue); color: #fff; margin: 6px 6px 6px 0; }
+  #settings button.danger { background: var(--red); }
+  #settings p, #settings li { color: var(--muted); font-size: 16px; line-height: 1.45; }
+  #diag { white-space: pre-wrap; background: var(--panel); padding: 12px; border-radius: 10px; font: 14px ui-monospace, Menlo, monospace; }
+  #pinBox { display: none; margin-top: 10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>டிவி ரிமோட் · TV Remote</h1>
+  <span id="notPaired">இணைக்கப்படவில்லை · Not paired</span>
+  <span id="gear" aria-label="Settings (hold 3 seconds)">⚙︎</span>
+</header>
+
+<h2>டிவி · TV</h2>
+<div class="grid" id="gTV"></div>
+<h2>சன் டிவி சேனல்கள் · Sun TV channels</h2>
+<div class="grid" id="gSun"></div>
+<h2>செய்திகள் நேரலை · Live news (YouTube)</h2>
+<div class="grid" id="gNews"></div>
+
+<div id="status">தயார் · Ready</div>
+<div id="busy"><div></div></div>
+
+<div id="settings">
+  <button id="closeSettings">✕ Close</button>
+  <h3>1. Trust the TV (once per iPad/iPhone)</h3>
+  <p>Open <b>https://192.168.0.201:3001</b> in Safari → Show Details → visit this website → Visit Website.
+     The page should say "Hello world". Do this again if buttons say "TV not found" after an iOS update.</p>
+  <h3>2. Pair with the TV</h3>
+  <p>Turn the TV on, tap Pair, then type the PIN shown on the TV.</p>
+  <button id="pairBtn">Pair with TV (PIN)</button>
+  <button id="forgetBtn" class="danger">Forget pairing</button>
+  <div id="pinBox"><input id="pinInput" inputmode="numeric" placeholder="PIN on the TV"> <button id="pinOk">OK</button></div>
+  <h3>3. YouTube API key (for live news)</h3>
+  <p>Free key from Google Cloud Console, restricted to "YouTube Data API v3". Stored only on this device.</p>
+  <input id="apiKey" placeholder="AIza..." autocomplete="off" autocapitalize="off" spellcheck="false">
+  <button id="saveKey">Save key</button>
+  <h3>4. TV On (Apple Home)</h3>
+  <p>A web page can't wake the TV by itself. Add the TV to the Home app (TV menu → AirPlay → AirPlay &amp; HomeKit),
+     then in the Shortcuts app make a shortcut named exactly as below with one action:
+     <b>Control Home → TV → Turn On</b>. The TV On button runs it.</p>
+  <input id="onShortcut" placeholder="TV On"> <button id="saveShortcut">Save</button>
+  <button id="testShortcut">Test TV On shortcut</button>
+  <h3>TV address</h3>
+  <input id="tvIp"> <button id="saveIp">Save</button>
+  <h3>Connection test</h3>
+  <button id="testBtn">Run connection test</button>
+  <div id="diag"></div>
+</div>
+
+<script>
+"use strict";
+// ---------------------------------------------------------------------------
+// Configuration
+// ---------------------------------------------------------------------------
+const SUN_APP = "com.sun.sunnxt", YT_APP = "youtube.leanback.v4";
+// rowIndex = position in Sun NXT's Tamil live row (same order as sunnxt.com/live, checked 2026-11-28).
+const SUN = [
+  { ta: "சன் டிவி",      en: "Sun TV",     row: 0 },   // Sun TV HD - Dolby Vision (verified)
+  { ta: "கே டிவி",       en: "KTV",        row: 2 },   // KTV HD (verified)
+  { ta: "சன் மியூசிக்",   en: "Sun Music",  row: 3 },
+  { ta: "சன் லைஃப்",     en: "Sun Life",   row: 4 },
+  { ta: "ஆதித்யா",       en: "Adithya TV", row: 6 },
+  { ta: "சுட்டி டிவி",    en: "Chutti TV",  row: 7 },
+];
+const NEWS = [
+  { ta: "சன் நியூஸ்",        en: "Sun News",            ch: "UCYlh4lH762HvHt6mmiecyWQ" },
+  { ta: "புதிய தலைமுறை",     en: "Puthiya Thalaimurai", ch: "UCmyKnNRH0wH-r8I-ceP-dsg" },
+  { ta: "தந்தி டிவி",        en: "Thanthi TV",          ch: "UC-JFyL0zDFOsPMpuWu39rPA" },
+  { ta: "பாலிமர் நியூஸ்",     en: "Polimer News",        ch: "UC8Z-VjXBtDJTvq6aqkIskPg" },
+  { ta: "நியூஸ்7 தமிழ்",      en: "News7 Tamil",         ch: "UCGyZswzm4G-wEfRQHgMSAuw" },
+  { ta: "நியூஸ்18 தமிழ்நாடு",  en: "News18 Tamil Nadu",   ch: "UCat88i6_rELqI_prwvjspRA" },
+  { ta: "கலைஞர் செய்திகள்",   en: "Kalaignar Seithigal", ch: "UCcVF2Fth-qEA4T1Lhn3CgKg" },
+];
+
+// Per-device storage (wrapped: storage can throw in private mode).
+const store = {
+  get(k, d = null) { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch { return d; } },
+  set(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} },
+};
+const tvIP = () => store.get("tvIP", "192.168.0.201");
+
+// ---------------------------------------------------------------------------
+// TV link. The TV rejects websockets whose Origin is a website ("invalid origin")
+// but accepts Origin "null", which is what a sandboxed iframe without
+// allow-same-origin sends. All TV traffic therefore runs inside that frame.
+// ---------------------------------------------------------------------------
+const FRAME_SRC = `<script>
+"use strict";
+let ws = null, pws = null, n = 0, regWaiter = null;
+const pending = {};
+const post = (m) => parent.postMessage(m, "*");
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+function openSocket(url, ms) {
+  return new Promise((resolve, reject) => {
+    let s; try { s = new WebSocket(url); } catch (e) { return reject(new Error("notReachable")); }
+    const t = setTimeout(() => { try { s.close(); } catch {} reject(new Error("notReachable")); }, ms);
+    s.onopen = () => { clearTimeout(t); resolve(s); };
+    s.onerror = () => { clearTimeout(t); reject(new Error("notReachable")); };
+  });
+}
+function onMsg(e) {
+  let m; try { m = JSON.parse(e.data); } catch { return; }
+  if (m.id === "register_0") { regWaiter && regWaiter(m); return; }
+  const p = pending[m.id]; if (!p) return;
+  delete pending[m.id]; clearTimeout(p.t);
+  m.type === "error" ? p.reject(new Error("tv: " + (m.error || "error"))) : p.resolve(m.payload || {});
+}
+function dropAll() {
+  for (const k in pending) { clearTimeout(pending[k].t); pending[k].reject(new Error("notReachable")); delete pending[k]; }
+  regWaiter && regWaiter({ type: "closed" });
+}
+function req(uri, payload, ms) {
+  return new Promise((resolve, reject) => {
+    if (!ws || ws.readyState !== 1) return reject(new Error("notReachable"));
+    const id = "r" + (++n);
+    const msg = { type: "request", id, uri }; if (payload) msg.payload = payload;
+    pending[id] = { resolve, reject, t: setTimeout(() => { delete pending[id]; reject(new Error("timeout")); }, ms || 8000) };
+    ws.send(JSON.stringify(msg));
+  });
+}
+async function connect(ip, key, manifest) {
+  if (ws) { try { ws.close(); } catch {} ws = null; }
+  if (pws) { try { pws.close(); } catch {} pws = null; }
+  ws = await openSocket("wss://" + ip + ":3001", 5000);
+  ws.onmessage = onMsg;
+  ws.onclose = () => { ws = null; pws = null; dropAll(); post({ event: "closed" }); };
+  const payload = { forcePairing: false, pairingType: key ? "PROMPT" : "PIN", manifest };
+  if (key) payload["client-key"] = key;
+  return await new Promise((resolve, reject) => {
+    const t = setTimeout(() => { regWaiter = null; reject(new Error(key ? "notPaired" : "timeout")); }, key ? 8000 : 180000);
+    regWaiter = (m) => {
+      const p = m.payload || {};
+      if (m.type === "registered" && p["client-key"]) { clearTimeout(t); regWaiter = null; resolve(p["client-key"]); }
+      else if (m.type === "error") { clearTimeout(t); regWaiter = null; reject(new Error(key ? "notPaired" : "pairingRejected")); }
+      else if (m.type === "closed") { clearTimeout(t); regWaiter = null; reject(new Error("notReachable")); }
+      else if (m.type === "response" && String(p.pairingType).toUpperCase() === "PIN" && !key) post({ event: "pinNeeded" });
+    };
+    ws.send(JSON.stringify({ type: "register", id: "register_0", payload }));
+  });
+}
+async function keys(list) {
+  if (!pws || pws.readyState !== 1) {
+    const p = await req("ssap://com.webos.service.networkinput/getPointerInputSocket");
+    pws = await openSocket(p.socketPath, 5000);
+    pws.onclose = () => { pws = null; };
+  }
+  for (const k of list) {
+    if (k[0] === "w") { await sleep(parseFloat(k.slice(1)) * 1000); continue; }
+    pws.send("type:button\\nname:" + k + "\\n\\n");
+    await sleep(1200);
+  }
+  return true;
+}
+async function probe(ip) {
+  const s = await openSocket("wss://" + ip + ":3001", 5000);
+  return await new Promise((resolve) => {
+    const t = setTimeout(() => { s.close(); resolve("open, but no answer"); }, 4000);
+    s.onmessage = (e) => { clearTimeout(t); s.close(); resolve("TV answered: " + String(e.data).slice(0, 60)); };
+    s.onclose = (e) => { clearTimeout(t); resolve("closed code=" + e.code + " " + e.reason); };
+    s.send(JSON.stringify({ type: "request", id: "p", uri: "ssap://api/getServiceList" }));
+  });
+}
+addEventListener("message", async (e) => {
+  if (e.source !== parent) return;
+  const m = e.data;
+  try {
+    let r;
+    if (m.op === "connect") r = await connect(m.ip, m.key, m.manifest);
+    else if (m.op === "req") r = await req(m.uri, m.payload, m.timeout);
+    else if (m.op === "keys") r = await keys(m.list);
+    else if (m.op === "pin") { ws && ws.send(JSON.stringify({ type: "request", id: "pin_0", uri: "ssap://pairing/setPin", payload: { pin: m.pin } })); r = true; }
+    else if (m.op === "probe") r = await probe(m.ip);
+    else if (m.op === "close") { if (ws) ws.close(); r = true; }
+    post({ rid: m.rid, ok: true, r });
+  } catch (err) { post({ rid: m.rid, ok: false, err: String(err && err.message || err) }); }
+});
+post({ event: "ready" });
+<\/script>`;
+
+const MANIFEST = { manifestVersion: 1, appVersion: "1.1", permissions: [
+  "LAUNCH","LAUNCH_WEBAPP","APP_TO_APP","CLOSE","TEST_OPEN","TEST_PROTECTED","CONTROL_AUDIO","CONTROL_DISPLAY",
+  "CONTROL_INPUT_JOYSTICK","CONTROL_INPUT_MEDIA_RECORDING","CONTROL_INPUT_MEDIA_PLAYBACK","CONTROL_INPUT_TV",
+  "CONTROL_POWER","READ_APP_STATUS","READ_CURRENT_CHANNEL","READ_INPUT_DEVICE_LIST","READ_NETWORK_STATE",
+  "READ_RUNNING_APPS","READ_TV_CHANNEL_LIST","WRITE_NOTIFICATION_TOAST","READ_POWER_STATE","READ_COUNTRY_INFO",
+  "READ_SETTINGS","CONTROL_TV_SCREEN","CONTROL_TV_STANBY","CONTROL_FAVORITE_GROUP","CONTROL_USER_INFO",
+  "CHECK_BLUETOOTH_DEVICE","CONTROL_BLUETOOTH","CONTROL_TIMER_INFO","STB_INTERNAL_CONNECTION","CONTROL_RECORDING",
+  "READ_RECORDING_STATE","WRITE_RECORDING_LIST","READ_RECORDING_LIST","READ_RECORDING_SCHEDULE",
+  "WRITE_RECORDING_SCHEDULE","READ_STORAGE_DEVICE_LIST","READ_TV_PROGRAM_INFO","CONTROL_BOX_CHANNEL",
+  "READ_TV_ACR_AUTH_TOKEN","READ_TV_CONTENT_STATE","READ_TV_CURRENT_TIME","ADD_LAUNCHER_CHANNEL",
+  "SET_CHANNEL_SKIP","RELEASE_CHANNEL_SKIP","CONTROL_CHANNEL_BLOCK","DELETE_SELECT_CHANNEL","CONTROL_CHANNEL_GROUP",
+  "SCAN_TV_CHANNELS","CONTROL_TV_POWER","CONTROL_WOL","READ_INSTALLED_APPS","CONTROL_MOUSE_AND_KEYBOARD",
+  "CONTROL_INPUT_TEXT","READ_LGE_SDX","READ_NOTIFICATIONS","SEARCH","WRITE_SETTINGS","WRITE_NOTIFICATION_ALERT",
+  "READ_UPDATE_INFO","UPDATE_FROM_REMOTE_APP","READ_LGE_TV_INPUT_EVENTS"] };
+
+const TV = (() => {
+  let frame, ready, rid = 0, connected = false;
+  const waiters = {};
+  const listeners = { pinNeeded: () => {}, closed: () => {} };
+  function start() {
+    ready = new Promise((resolve) => {
+      window.addEventListener("message", (e) => {
+        if (!frame || e.source !== frame.contentWindow) return;
+        const m = e.data || {};
+        if (m.event === "ready") return resolve();
+        if (m.event === "closed") { connected = false; return listeners.closed(); }
+        if (m.event === "pinNeeded") return listeners.pinNeeded();
+        const w = waiters[m.rid]; if (!w) return;
+        delete waiters[m.rid];
+        m.ok ? w.resolve(m.r) : w.reject(new Error(m.err));
+      });
+    });
+    frame = document.createElement("iframe");
+    frame.setAttribute("sandbox", "allow-scripts");
+    frame.style.display = "none";
+    frame.srcdoc = FRAME_SRC;
+    document.body.appendChild(frame);
+  }
+  async function call(msg) {
+    await ready;
+    return new Promise((resolve, reject) => {
+      const id = ++rid; waiters[id] = { resolve, reject };
+      frame.contentWindow.postMessage({ ...msg, rid: id }, "*");
+    });
+  }
+  return {
+    start, on: (ev, fn) => { listeners[ev] = fn; },
+    get connected() { return connected; },
+    async connect(key) {
+      const k = await call({ op: "connect", ip: tvIP(), key, manifest: MANIFEST });
+      connected = true; return k;
+    },
+    req: (uri, payload, timeout) => call({ op: "req", uri, payload, timeout }),
+    keys: (list) => call({ op: "keys", list }),
+    pin: (pin) => call({ op: "pin", pin }),
+    probe: () => call({ op: "probe", ip: tvIP() }),
+    close: () => { connected = false; return call({ op: "close" }); },
+  };
+})();
+
+// ---------------------------------------------------------------------------
+// Speech and status
+// ---------------------------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+function say(ta, en) {
+  $("status").textContent = ta + "\n" + en;
+  try {
+    speechSynthesis.cancel();
+    const voices = speechSynthesis.getVoices();
+    const tamil = voices.find(v => /^ta/i.test(v.lang));
+    const u = new SpeechSynthesisUtterance(tamil ? ta : en);
+    if (tamil) u.voice = tamil; else u.lang = "en-IN";
+    u.rate = 0.9;
+    speechSynthesis.speak(u);
+  } catch {}
+}
+function report(err) {
+  const e = String(err && err.message || err);
+  if (e === "notReachable" || e === "timeout")
+    say("டிவி கிடைக்கவில்லை. டிவி ஆன் செய்யவும்.", "TV not found. Is the TV on? Use the remote to switch it on.");
+  else if (e === "notPaired" || e === "pairingRejected") {
+    $("notPaired").style.display = "inline";
+    say("இந்த சாதனம் டிவியுடன் இணைக்கப்படவில்லை. உதவி கேளுங்கள்.", "Not paired with the TV. Please ask for help.");
+  }
+  else if (e === "noKey")
+    say("யூடியூப் சாவி இல்லை. உதவி கேளுங்கள்.", "YouTube key missing. Please ask for help.");
+  else if (e === "notLive") { /* message already spoken */ }
+  else say("ஏதோ தவறு நடந்தது. மீண்டும் முயற்சிக்கவும்.", "Something went wrong (" + e + "). Please try again.");
+}
+
+// ---------------------------------------------------------------------------
+// Actions
+// ---------------------------------------------------------------------------
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+async function ensureConnected() {
+  if (TV.connected) return;
+  const key = store.get("clientKey");
+  if (!key) throw new Error("notPaired");
+  const newKey = await TV.connect(key);
+  if (newKey && newKey !== key) store.set("clientKey", newKey);
+}
+async function ensureOn() {
+  await ensureConnected();   // a web page cannot send Wake-on-LAN; TV must already be on
+  const p = await TV.req("ssap://com.webos.service.tvpower/power/getPowerState", null, 4000);
+  if (p.state === "Screen Off") await TV.req("ssap://com.webos.service.tvpower/power/turnOnScreen", { standbyMode: "active" });
+  else if (p.state && p.state !== "Active") throw new Error("notReachable");
+}
+async function launch(app, params) {
+  try { await TV.req("ssap://system.launcher/close", { id: app }); } catch {}
+  await sleep(2000);
+  const p = { id: app }; if (params) p.params = params;
+  await TV.req("ssap://system.launcher/launch", p, 15000);
+}
+
+// In standby the TV refuses SSAP connections ("Try Again Later (EWS)", verified 2026-11-28) and a web
+// page cannot send Wake-on-LAN, so power-on goes through an Apple Shortcut that turns the TV on via Apple Home.
+async function powerOn() {
+  try { await ensureOn(); return say("டிவி ஆன் ஆக உள்ளது.", "The TV is on."); } catch {}
+  const shortcut = store.get("onShortcut", "TV On");
+  if (store.get("useShortcut", "1") === "1" && shortcut) {
+    say("டிவியை ஆன் செய்கிறேன்.", "Switching the TV on.");
+    location.href = "shortcuts://run-shortcut?name=" + encodeURIComponent(shortcut);
+  } else {
+    say("ரிமோட்டில் பவர் பட்டனை அழுத்தவும்.", "Please press the power button on the TV remote.");
+  }
+}
+async function powerOff() {
+  try { await ensureConnected(); } catch { return say("டிவி ஏற்கனவே ஆஃப்.", "The TV is already off."); }
+  try { await TV.req("ssap://system/turnOff", null, 4000); } catch {}
+  say("டிவி ஆஃப் செய்யப்பட்டது.", "The TV is switched off.");
+}
+async function volume(up) {
+  await ensureConnected();
+  for (let i = 0; i < 2; i++) { await TV.req(up ? "ssap://audio/volumeUp" : "ssap://audio/volumeDown"); await sleep(250); }
+  $("status").textContent = up ? "சத்தம் அதிகம்\nVolume up" : "சத்தம் குறைவு\nVolume down";
+}
+async function toggleMute() {
+  await ensureConnected();
+  const v = await TV.req("ssap://audio/getVolume");
+  const muted = v.muted ?? v.mute ?? (v.volumeStatus && v.volumeStatus.muteStatus) ?? false;
+  await TV.req("ssap://audio/setMute", { mute: !muted });
+  $("status").textContent = muted ? "சத்தம் வந்தது\nSound on" : "சத்தம் நிறுத்தப்பட்டது\nMuted";
+}
+
+// Sun NXT ignores deep links on webOS, so we press remote keys (sequence verified 2026-11-28).
+// A web page cannot read TV screenshots, so channels other than the first tile rely on row order.
+async function playSun(ch) {
+  say(ch.ta + " போடுகிறேன், கொஞ்சம் காத்திருங்கள்.", "Opening " + ch.en + ", please wait.");
+  await ensureOn();
+  await launch(SUN_APP);
+  for (let i = 0; i < 15; i++) {
+    const f = await TV.req("ssap://com.webos.applicationManager/getForegroundAppInfo").catch(() => ({}));
+    if (f.appId === SUN_APP) break;
+    await sleep(1000);
+  }
+  await sleep(13000);                                  // let Sun NXT finish loading
+  const right = Array(ch.row).fill("RIGHT");
+  await TV.keys(["LEFT", "ENTER", "w5",               // choose Guest profile
+                 "LEFT", "DOWN", "ENTER", "w6",       // side menu → Live TV
+                 ...right, "ENTER"]);                 // Tamil row → channel → play
+  await sleep(4000);
+  say(ch.ta + " வந்துவிட்டது.", ch.en + " should be playing now.");
+}
+
+// YouTube live: Data API (search.list = 100 units, videos.list = 1 unit; free quota 10,000/day).
+async function liveVideoId(ch) {
+  const key = store.get("ytKey");
+  if (!key) throw new Error("noKey");
+  const cacheKey = "yt_" + ch.ch;
+  const cached = JSON.parse(store.get(cacheKey, "null") || "null");
+  if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.id;
+  if (cached) {
+    const r = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${cached.id}&key=${encodeURIComponent(key)}`).then(r => r.json());
+    if (r.items && r.items[0] && r.items[0].snippet.liveBroadcastContent === "live") {
+      store.set(cacheKey, JSON.stringify({ id: cached.id, at: Date.now() })); return cached.id;
+    }
+  }
+  const r = await fetch(`https://www.googleapis.com/youtube/v3/search?part=id&channelId=${ch.ch}&eventType=live&type=video&order=date&maxResults=1&key=${encodeURIComponent(key)}`).then(r => r.json());
+  if (r.error) throw new Error("YouTube: " + (r.error.message || r.error.code));
+  const id = r.items && r.items[0] && r.items[0].id.videoId;
+  if (id) store.set(cacheKey, JSON.stringify({ id, at: Date.now() }));
+  return id || null;
+}
+async function playNews(ch) {
+  say(ch.ta + " போடுகிறேன்.", "Opening " + ch.en + " live.");
+  const idP = liveVideoId(ch);
+  idP.catch(() => {});
+  await ensureOn();
+  const id = await idP;
+  if (!id) { say(ch.ta + " இப்போது நேரலையில் இல்லை.", ch.en + " is not live right now."); throw new Error("notLive"); }
+  await launch(YT_APP, { contentTarget: "v=" + id });
+  say(ch.ta + " நேரலை.", ch.en + " live.");
+}
+
+// ---------------------------------------------------------------------------
+// Buttons (2 s debounce, one action at a time)
+// ---------------------------------------------------------------------------
+let busy = false, lastTap = 0;
+function tap(fn) {
+  if (busy || Date.now() - lastTap < 2000) return;
+  lastTap = Date.now(); busy = true; $("busy").style.display = "flex";
+  Promise.resolve().then(fn).catch(report).finally(() => { busy = false; $("busy").style.display = "none"; });
+}
+function addButton(gridId, ic, ta, en, color, fn) {
+  const b = document.createElement("button");
+  b.className = "btn"; b.style.background = color;
+  b.innerHTML = `<span class="ic">${ic}</span><span class="ta"></span><span class="en"></span>`;
+  b.querySelector(".ta").textContent = ta; b.querySelector(".en").textContent = en;
+  b.setAttribute("aria-label", ta + ", " + en);
+  b.addEventListener("click", () => tap(fn));
+  $(gridId).appendChild(b);
+}
+addButton("gTV", "⏻", "டிவி ஆன்", "TV On", "var(--green)", powerOn);
+addButton("gTV", "⏻", "டிவி ஆஃப்", "TV Off", "var(--red)", powerOff);
+addButton("gTV", "🔊", "சத்தம் அதிகம்", "Volume +", "var(--blue)", () => volume(true));
+addButton("gTV", "🔉", "சத்தம் குறைவு", "Volume −", "var(--blue)", () => volume(false));
+addButton("gTV", "🔇", "சத்தம் நிறுத்து", "Mute", "var(--gray)", toggleMute);
+SUN.forEach(ch => addButton("gSun", "☀️", ch.ta, ch.en, "var(--orange)", () => playSun(ch)));
+NEWS.forEach(ch => addButton("gNews", "📰", ch.ta, ch.en, "var(--purple)", () => playNews(ch)));
+
+// ---------------------------------------------------------------------------
+// Settings (hold the gear for 3 seconds)
+// ---------------------------------------------------------------------------
+let holdTimer = null;
+$("gear").addEventListener("pointerdown", () => { holdTimer = setTimeout(openSettings, 3000); });
+["pointerup", "pointerleave", "pointercancel"].forEach(ev => $("gear").addEventListener(ev, () => clearTimeout(holdTimer)));
+function openSettings() {
+  $("apiKey").value = store.get("ytKey", ""); $("tvIp").value = tvIP();
+  $("onShortcut").value = store.get("onShortcut", "TV On");
+  $("settings").style.display = "block";
+}
+$("closeSettings").onclick = () => { $("settings").style.display = "none"; };
+$("saveKey").onclick = () => { store.set("ytKey", $("apiKey").value.trim() || null); $("diag").textContent = "YouTube key saved."; };
+$("saveIp").onclick = () => { store.set("tvIP", $("tvIp").value.trim() || null); TV.close().catch(() => {}); $("diag").textContent = "TV address saved."; };
+$("forgetBtn").onclick = () => { store.set("clientKey", null); TV.close().catch(() => {}); $("notPaired").style.display = "inline"; $("diag").textContent = "Pairing removed."; };
+$("pairBtn").onclick = async () => {
+  $("diag").textContent = "Connecting… a PIN should appear on the TV.";
+  try {
+    const key = await TV.connect(null);
+    store.set("clientKey", key);
+    $("notPaired").style.display = "none"; $("pinBox").style.display = "none";
+    $("diag").textContent = "Paired ✓"; say("டிவியுடன் இணைக்கப்பட்டது.", "Paired with the TV.");
+  } catch (e) { $("pinBox").style.display = "none"; $("diag").textContent = "Pairing failed: " + e.message; }
+};
+TV.on("pinNeeded", () => { $("pinBox").style.display = "block"; $("pinInput").value = ""; $("pinInput").focus(); });
+$("pinOk").onclick = () => { TV.pin($("pinInput").value.trim()); $("diag").textContent = "PIN sent…"; };
+$("testBtn").onclick = async () => {
+  const out = []; const log = (s) => { out.push(s); $("diag").textContent = out.join("\n"); };
+  log("TV " + tvIP() + " · paired " + !!store.get("clientKey") + " · YouTube key " + !!store.get("ytKey"));
+  try { log("Probe: " + await TV.probe()); } catch (e) { log("Probe failed: " + e.message + " → do step 1 (trust the TV)"); }
+  if (store.get("clientKey")) {
+    try { await TV.close().catch(() => {}); await ensureConnected(); log("Registered with saved key ✓");
+          const p = await TV.req("ssap://com.webos.service.tvpower/power/getPowerState"); log("Power: " + p.state); }
+    catch (e) { log("Saved key: " + e.message); }
+  }
+  if (store.get("ytKey")) {
+    try { const id = await liveVideoId(NEWS[0]); log("YouTube Sun News live id: " + id); } catch (e) { log("YouTube: " + e.message); }
+  }
+};
+
+$("saveShortcut").onclick = () => { store.set("onShortcut", $("onShortcut").value.trim() || null); $("diag").textContent = "Shortcut name saved."; };
+$("testShortcut").onclick = () => { location.href = "shortcuts://run-shortcut?name=" + encodeURIComponent($("onShortcut").value.trim() || "TV On"); };
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+if (!store.get("clientKey")) $("notPaired").style.display = "inline";
+TV.start();
+if ("speechSynthesis" in window) speechSynthesis.getVoices();
+</script>
+</body>
+</html>
