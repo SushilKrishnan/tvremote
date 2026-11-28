@@ -345,11 +345,27 @@ async function powerOn() {
   const shortcut = store.get("onShortcut", "TV On");
   if (store.get("useShortcut", "1") === "1" && shortcut) {
     say("டிவியை ஆன் செய்கிறேன்.", "Switching the TV on.");
+    wakeRequestedAt = Date.now();
     location.href = "shortcuts://run-shortcut?name=" + encodeURIComponent(shortcut);
   } else {
     say("ரிமோட்டில் பவர் பட்டனை அழுத்தவும்.", "Please press the power button on the TV remote.");
   }
 }
+// After the TV On shortcut runs and the user comes back, wait for the TV to accept connections.
+let wakeRequestedAt = 0;
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || Date.now() - wakeRequestedAt > 120000 || busy) return;
+  wakeRequestedAt = 0;
+  tap(async () => {
+    say("டிவி ஆன் ஆகும் வரை காத்திருக்கிறேன்.", "Waiting for the TV to come on…");
+    for (let i = 0; i < 30; i++) {
+      try { await TV.close().catch(() => {}); await ensureOn(); return say("டிவி ஆன் ஆகிவிட்டது.", "The TV is on."); }
+      catch { await sleep(1500); }
+    }
+    say("டிவி ஆன் ஆகவில்லை. ரிமோட்டில் பவர் பட்டனை அழுத்தவும்.", "The TV did not come on. Please press power on the remote.");
+  });
+});
+
 async function powerOff() {
   try { await ensureConnected(); } catch { return say("டிவி ஏற்கனவே ஆஃப்.", "The TV is already off."); }
   try { await TV.req("ssap://system/turnOff", null, 4000); } catch {}

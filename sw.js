@@ -1,5 +1,5 @@
 // Keeps the remote working if the web host is briefly unreachable: serve from cache, refresh in background.
-const CACHE = "tvremote-v1";
+const CACHE = "tvremote-v2";
 const FILES = ["./", "./index.html", "./manifest.json", "./icon-180.png", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", (e) => {
